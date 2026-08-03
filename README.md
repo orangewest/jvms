@@ -4,6 +4,17 @@ Windows 上的 JDK 版本管理工具 —— **切换版本永远不需要管理
 
 `jvms` 把 `JAVA_HOME` 和 `PATH` 在初始化时一次性指向固定路径 `C:\jdk`，此后切换 JDK 只是重建这个 `C:\jdk` 目录联接（Junction）。Junction 普通用户就能创建，所以日常切换、增删版本都不再弹 UAC。只有首次安装（`init`）这一步需要管理员权限。
 
+## 下载
+
+从 [GitHub Releases](https://github.com/orangewest/jvms/releases) 下载对应架构的压缩包，解压得到 `jvms.exe` 即可（绿色单文件，无需安装）。
+
+| 架构 | 下载 |
+| --- | --- |
+| Windows x64 | [jvms-Windows-x64.zip](https://github.com/orangewest/jvms/releases/latest/download/jvms-Windows-x64.zip) |
+| Windows arm64 | [jvms-Windows-arm64.zip](https://github.com/orangewest/jvms/releases/latest/download/jvms-Windows-arm64.zip) |
+
+> 也可自行从源码构建：见文末「从源码构建」。
+
 ## 工作原理
 
 1. **初始化（一次性，需管理员）**：把系统 `JAVA_HOME` 固定为 `C:\jdk`，把系统 `PATH` 最前面插入 `C:\jdk\bin`，并备份原始环境配置以便卸载还原。
