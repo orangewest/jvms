@@ -1,0 +1,31 @@
+name: CI
+
+# 每次推到 main 或开 PR 时编译并跑测试，尽早暴露编译/测试回归。
+# jvms 是 Windows 专属的纯 Rust CLI，故仅用 windows-latest 运行器。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Test
+        run: cargo test --release
