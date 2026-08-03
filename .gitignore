@@ -1,0 +1,10 @@
+# Rust 构建产物
+/target
+
+# IDE
+/.idea
+
+# 环境备份快照（jvms 运行时生成）
+backup-env-*.json
+/docs
+CONTEXT.md
