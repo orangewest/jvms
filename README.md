@@ -38,8 +38,35 @@ Commands:
   rm <ALIAS>          从仓库删除一个 JDK
   doctor [--fix]      检查环境配置是否正常（--fix 修复变量层问题，需管理员）
   uninstall           还原环境变量并移除当前链接（保留仓库）
+  config              查看与修改配置（store / link 目录）
   help                打印帮助
 ```
+
+### 自定义 store 与 link 目录
+
+`store`（JDK 仓库）与 `link`（`JAVA_HOME` 所指的 Junction 路径）都可自定义，
+配置写在安装根目录下的 `jvms.json`：
+
+```json
+{ "store": "D:\\jvms-store", "link": "D:\\jdk" }
+```
+
+- **`store`**：可随时改（`jvms config set store <路径>`）。改路径不会迁移已有 JDK，
+  仅更新配置；当前活动链接若指向旧仓库，必要时重新 `jvms use <别名>`。
+- **`link`**：被烤进系统 `JAVA_HOME` 与 `PATH`，**已初始化后锁定**。更换 link 必须
+  重新执行 `jvms init`（可多次执行；旧 link 的 Junction 与 PATH 条目会被清理）。
+
+```powershell
+jvms config show            # 打印当前生效配置及每项来源
+jvms config get store       # 读取单项
+jvms config set store D:\jvms-store
+jvms config set link D:\jdk # 仅未初始化时可执行
+jvms config reset link      # 重置为默认
+```
+
+`jvms init` 改为**交互式**：依次询问 store（默认 `安装根目录\store`）与 link
+（默认 `C:\jdk`），回车即用默认、输入即自定义，最后把结果写入 `jvms.json`。
+若文件不存在，`init` 会按默认值生成。
 
 ### 典型流程
 
@@ -95,8 +122,8 @@ jvms uninstall [-y]
 | 名称 | 路径 | 说明 |
 | --- | --- | --- |
 | 安装根目录 | 含 `jvms.exe` 的目录（默认 `C:\jvms\`） | 绿色便携，挪走整个目录即可迁移 |
-| store | `安装根目录\store\` | 所有 JDK 发行版的仓库，每个子目录名即一个别名 |
-| 当前链接 | `C:\jdk` | 指向 store 中某发行版的 Junction，即 `JAVA_HOME` |
+| store | `安装根目录\store\`（可配置） | 所有 JDK 发行版的仓库，每个子目录名即一个别名；可用 `jvms config set store` 改到任意可写目录 |
+| 当前链接 | `C:\jdk`（可配置） | 指向 store 中某发行版的 Junction，即 `JAVA_HOME`；可用 `jvms config set link` 改，但需重跑 `init` |
 | 环境备份 | `安装根目录\backup-env-<时间戳>.json` | 接管前的原始快照，供卸载还原 |
 
 ## 从源码构建

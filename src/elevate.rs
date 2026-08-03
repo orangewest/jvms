@@ -6,6 +6,7 @@
 
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
@@ -20,6 +21,10 @@ use crate::paths;
 
 /// 隐藏标记：子进程据此得知自己是被提权拉起的，需要转录输出
 pub const ELEVATED_FLAG: &str = "--__elevated";
+
+/// 隐藏参数：父进程把日志文件路径直接传给提权子进程，
+/// 避免父子因 UAC 提权导致环境变量（如 LOCALAPPDATA）不同而算错路径。
+pub const LOG_FLAG: &str = "--__log";
 
 const ERROR_CANCELLED: u32 = 1223;
 const SW_HIDE: i32 = 0;
@@ -82,6 +87,7 @@ pub fn ensure(args: &[String]) -> Option<i32> {
     let params: String = args
         .iter()
         .map(|a| quote(a))
+        .chain(std::iter::once(format!("--__log {}", quote(&log.to_string_lossy()))))
         .chain(std::iter::once(ELEVATED_FLAG.to_string()))
         .collect::<Vec<_>>()
         .join(" ");
@@ -123,16 +129,38 @@ pub fn ensure(args: &[String]) -> Option<i32> {
     // 把提权进程的输出搬回当前终端
     match std::fs::read_to_string(&log) {
         Ok(text) if !text.trim().is_empty() => print!("{text}"),
-        _ => console::warn("提权进程未产生输出，结果未知。"),
+        Ok(_) => console::warn(&format!(
+            "提权进程未产生输出（日志为空）：{}",
+            log.display()
+        )),
+        Err(e) => console::warn(&format!(
+            "提权进程未产生输出，且无法读取日志 {}：{e}",
+            log.display()
+        )),
     }
     let _ = std::fs::remove_file(&log);
 
     Some(code as i32)
 }
 
-/// 子进程侧：开启输出转录
-pub fn start_transcript() {
-    if let Ok(f) = std::fs::File::create(paths::elevation_log()) {
-        console::tee_to(f);
+/// 子进程侧：开启输出转录。日志路径由父进程通过 `--__log` 传入，
+/// 保证父子使用完全相同的路径（UAC 提权后环境变量会变化）。
+pub fn start_transcript(log: PathBuf) {
+    match std::fs::File::create(&log) {
+        Ok(f) => {
+            console::tee_to(f);
+            // 把 panic 也写进转录日志：否则子进程一旦 panic，父进程只会看到空日志。
+            let prev = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                let _ = console::emit(&format!("提权子进程发生 panic：{info}"));
+                prev(info);
+            }));
+            // 启动标记：用于确认子进程确实进入了转录模式（排查空日志）
+            console::emit("提权子进程已启动");
+        }
+        Err(e) => {
+            // 转录开不了就退而求其次：至少把错误打到隐藏控制台，便于排查
+            eprintln!("无法创建提权转录日志 {}：{e}", log.display());
+        }
     }
 }

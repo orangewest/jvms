@@ -85,13 +85,13 @@ pub fn run(yes: bool, raw_args: &[String]) -> i32 {
     // 移除当前链接。同样只删 Junction，真实目录绝不碰。
     match junction::inspect(&paths::current_link()) {
         LinkKind::Junction(_) => match junction::remove(&paths::current_link()) {
-            Ok(()) => console::ok(&format!("已移除 {}", paths::CURRENT_LINK)),
-            Err(e) => console::fail(&format!("移除 {} 失败：{e}", paths::CURRENT_LINK)),
+            Ok(()) => console::ok(&format!("已移除 {}", paths::current_link_str())),
+            Err(e) => console::fail(&format!("移除 {} 失败：{e}", paths::current_link_str())),
         },
-        LinkKind::Missing => console::info(&format!("{} 本就不存在", paths::CURRENT_LINK)),
+        LinkKind::Missing => console::info(&format!("{} 本就不存在", paths::current_link_str())),
         _ => console::warn(&format!(
             "{} 不是 Junction，未做处理，请自行确认。",
-            paths::CURRENT_LINK
+            paths::current_link_str()
         )),
     }
 

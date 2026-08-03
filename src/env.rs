@@ -101,8 +101,15 @@ pub fn split_path(raw: &str) -> Vec<String> {
 /// 会堆积多个指向不同副本的目录。判据是该目录下存在 `jvms.exe`。
 pub fn is_ours(entry: &str) -> bool {
     let n = normalize(entry);
-    if n == normalize(paths::CURRENT_BIN) || n == normalize(&paths::home_str()) {
+    if n == normalize(&paths::current_bin()) || n == normalize(&paths::home_str()) {
         return true;
+    }
+    // 陈旧 link：重新 init 更换 link 时，系统 JAVA_HOME 此刻还是旧值，
+    // 其 bin 目录同样要当作「我们的」清理掉，避免 PATH 残留旧条目。
+    if let Some(jh) = get_value(Scope::System, "JAVA_HOME") {
+        if n == normalize(&format!("{}\\bin", jh)) {
+            return true;
+        }
     }
     Path::new(entry.trim()).join("jvms.exe").is_file()
 }

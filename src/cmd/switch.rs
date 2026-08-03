@@ -37,17 +37,32 @@ pub fn run(alias: &str) -> i32 {
         LinkKind::Junction(t) => Some(t),
         LinkKind::Missing => None,
         LinkKind::RealDir => {
-            console::fail(&format!(
-                "{} 是一个真实目录，不是 Junction。",
-                paths::CURRENT_LINK
-            ));
-            console::hint("它可能是一整套真实的 JDK 或你的数据，本工具拒绝删除。请确认后自行移走。");
-            return 1;
+            // 空真实目录可安全替换为 Junction；非空真实目录拒删（可能装用户数据）
+            let empty = std::fs::read_dir(&link)
+                .map(|mut d| d.next().is_none())
+                .unwrap_or(false);
+            if empty {
+                if let Err(e) = std::fs::remove_dir(&link) {
+                    console::fail(&format!(
+                        "无法移除空目录 {}：{e}",
+                        paths::current_link_str()
+                    ));
+                    return 1;
+                }
+                None
+            } else {
+                console::fail(&format!(
+                    "{} 是一个非空真实目录，不是 Junction。",
+                    paths::current_link_str()
+                ));
+                console::hint("它可能是一整套真实的 JDK 或你的数据，本工具拒绝删除。请确认后自行移走。");
+                return 1;
+            }
         }
         LinkKind::Other => {
             console::fail(&format!(
                 "{} 存在，但既不是 Junction 也不是普通目录（可能是符号链接或文件）。",
-                paths::CURRENT_LINK
+                paths::current_link_str()
             ));
             console::hint("请自行确认并移除后重试。");
             return 1;
@@ -62,7 +77,7 @@ pub fn run(alias: &str) -> i32 {
     // ---- 第二步 / 第三步：删除并重建 ----
     if previous.is_some() {
         if let Err(e) = junction::remove(&link) {
-            console::fail(&format!("无法移除当前链接 {}：{e}", paths::CURRENT_LINK));
+            console::fail(&format!("无法移除当前链接 {}：{e}", paths::current_link_str()));
             console::hint("通常是有进程把工作目录设在了该路径下，关掉它再试。");
             return 1;
         }
@@ -76,7 +91,7 @@ pub fn run(alias: &str) -> i32 {
     // ---- 完成 ----
     let ver = describe(&dist);
     say!("{GREEN}✓{RESET} 已切换到 {CYAN}{}{RESET}{ver}", dist.alias);
-    say!("  {DIM}{} → {}{RESET}", paths::CURRENT_LINK, dist.path.display());
+    say!("  {DIM}{} → {}{RESET}", paths::current_link_str(), dist.path.display());
     say!("  {DIM}当前终端立即生效，无需重开；已启动的 JVM 进程不受影响。{RESET}");
     0
 }

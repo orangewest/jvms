@@ -61,7 +61,7 @@ pub fn run() -> i32 {
                 say!("{YELLOW}!{RESET} 当前链接指向仓库之外：{}", t.display());
             }
             _ => {
-                say!("{YELLOW}!{RESET} {} 不是 Junction，执行 jvms doctor 查看详情", paths::CURRENT_LINK);
+                say!("{YELLOW}!{RESET} {} 不是 Junction，执行 jvms doctor 查看详情", paths::current_link_str());
             }
         }
     }

@@ -19,7 +19,7 @@ pub fn run(alias: &str, yes: bool) -> i32 {
         console::fail(&format!(
             "{CYAN}{}{RESET} 正在使用中，删除它会让 {} 断链。",
             dist.alias,
-            paths::CURRENT_LINK
+            paths::current_link_str()
         ));
         console::hint("先 jvms use <其他别名> 切走，再删除。");
         return 1;

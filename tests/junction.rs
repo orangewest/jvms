@@ -155,6 +155,5 @@ fn create_fails_when_link_path_taken() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// 测试需要访问 crate 内部模块，通过 path 引入源文件
-#[path = "../src/junction.rs"]
-mod jvms_junction;
+// 测试需要访问 crate 内部模块，通过 lib 引入
+use jvms::junction as jvms_junction;

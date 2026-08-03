@@ -2,13 +2,10 @@
 //! 误删会破坏用户环境，漏删会造成遮蔽（JAVA_HOME 已切换但 java -version 仍是旧版）。
 //! 这里用本机真实的 PATH 形态做样本。
 
-// 通过 path 引入源文件，其中未被测试用到的项会触发 dead_code 警告
+// 通过 lib 引入源文件，其中未被测试用到的项会触发 dead_code 警告
 #![allow(dead_code)]
 
-#[path = "../src/paths.rs"]
-mod paths;
-#[path = "../src/env.rs"]
-mod env;
+use jvms::{env, paths};
 
 /// 复刻 cmd::rebuild_path，避免为测试暴露内部模块
 fn rebuild(raw: &str, prepend: &[String]) -> (Vec<String>, Vec<String>) {
@@ -29,7 +26,7 @@ fn rebuild(raw: &str, prepend: &[String]) -> (Vec<String>, Vec<String>) {
 /// 与 cmd::prepend() 保持一致：当前 exe 目录下的 bin + 其 home 目录。
 /// 这里直接用 paths::home_str()，保证与生产代码引用的是同一个来源。
 fn prepend() -> Vec<String> {
-    vec![paths::CURRENT_BIN.to_string(), paths::home_str()]
+    vec![paths::current_bin().to_string(), paths::home_str()]
 }
 
 #[test]
@@ -67,7 +64,7 @@ fn removes_legacy_java_entries_from_real_world_path() {
         assert!(kept.iter().any(|e| e == keep), "误删了无关条目 {keep}");
     }
 
-    assert_eq!(kept[0], paths::CURRENT_BIN, "jdk\\bin 必须排在最前");
+    assert_eq!(kept[0], paths::current_bin(), "jdk\\bin 必须排在最前");
     assert_eq!(kept[1], paths::home_str(), "jvms 目录应紧随其后");
 }
 
@@ -81,7 +78,7 @@ fn no_java_entry_survives_before_ours() {
         r"C:\tools\maven\bin"
     );
     let (kept, _) = rebuild(raw, &prepend());
-    let ours = env::normalize(paths::CURRENT_BIN);
+    let ours = env::normalize(&paths::current_bin());
     let idx = kept.iter().position(|e| env::normalize(e) == ours).unwrap();
     assert!(
         !kept[..idx].iter().any(|e| env::is_java_entry(e)),
@@ -122,12 +119,12 @@ fn recognizes_java_flavors() {
 /// 保证重复执行不会累积重复项
 #[test]
 fn rebuild_is_idempotent() {
-    let raw = format!(r"{};{};C:\Windows", paths::CURRENT_BIN, paths::home_str());
+    let raw = format!(r"{};{};C:\Windows", paths::current_bin(), paths::home_str());
     let (once, _) = rebuild(&raw, &prepend());
     let (twice, _) = rebuild(&once.join(";"), &prepend());
     assert_eq!(once, twice, "重复执行产生了不同结果");
     assert_eq!(
-        once.iter().filter(|e| *e == paths::CURRENT_BIN).count(),
+        once.iter().filter(|e| **e == paths::current_bin()).count(),
         1,
         "条目重复累积了"
     );

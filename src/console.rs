@@ -1,18 +1,19 @@
 //! 控制台输出。负责两件事：把代码页切到 UTF-8（否则 cmd.exe 下中文乱码），
 //! 以及在提权子进程中把所有输出同时写入日志文件供父进程回显。
 
-use std::cell::RefCell;
 use std::fs::File;
 use std::io::Write;
+use std::sync::Mutex;
 
 use windows_sys::Win32::System::Console::SetConsoleOutputCP;
 
 const CP_UTF8: u32 = 65001;
 
-thread_local! {
-    /// 非 None 时，所有输出同时写入此文件（提权子进程模式）
-    static TEE: RefCell<Option<File>> = const { RefCell::new(None) };
-}
+/// 非 None 时，所有输出同时写入此文件（提权子进程模式）。
+///
+/// 用全局 `Mutex` 而非 `thread_local`：提权子进程内安装的 panic hook 也要能
+/// 往同一个文件写，才能把 panic 信息回传给父进程。
+static TEE: Mutex<Option<File>> = Mutex::new(None);
 
 pub fn init() {
     unsafe {
@@ -23,17 +24,22 @@ pub fn init() {
 /// 开启输出转录。提权后的进程有独立控制台且会立刻关闭，
 /// 必须把结果落盘才能让父进程显示回原终端。
 pub fn tee_to(file: File) {
-    TEE.with(|t| *t.borrow_mut() = Some(file));
+    if let Ok(mut g) = TEE.lock() {
+        *g = Some(file);
+    }
 }
 
 pub fn emit(line: &str) {
-    println!("{line}");
-    TEE.with(|t| {
-        if let Some(f) = t.borrow_mut().as_mut() {
+    // 先写转录日志（父进程靠它回显），再原样打到控制台。
+    // 提权子进程以隐藏窗口运行，stdout 可能不可写；绝不能让 stdout 的写入错误
+    // 抢在日志之前 panic，否则父进程只会读到空日志。
+    if let Ok(mut g) = TEE.lock() {
+        if let Some(f) = g.as_mut() {
             let _ = writeln!(f, "{line}");
             let _ = f.flush();
         }
-    });
+    }
+    let _ = writeln!(std::io::stdout(), "{line}");
 }
 
 pub const RESET: &str = "\x1b[0m";

@@ -69,7 +69,7 @@ pub fn save(b: &EnvBackup) -> io::Result<PathBuf> {
 /// 真正的原始快照，导致 uninstall 只能还原到「接管后」的状态——
 /// 原始的 JAVA_HOME 就永久丢失了。
 pub fn is_already_adopted(b: &EnvBackup) -> bool {
-    b.system_java_home.as_deref() == Some(paths::CURRENT_LINK)
+    b.system_java_home.as_deref() == Some(paths::current_link_str().as_str())
 }
 
 /// 取最近一次快照。多次 init 会留下多份，还原时用最新的。

@@ -3,17 +3,25 @@
 //! 这是唯一会主动改写环境变量的命令。此后 `JAVA_HOME` 与 `PATH` 永久固定，
 //! 切换版本只重建 Junction，因此再也不需要管理员权限。
 //!
-//! 注册进 PATH 的是 **exe 当前所在目录**，`store` 也在该目录下——
-//! 工具是绿色便携的，装在哪就在哪工作。
+//! `store` 与 `link` 目录可经 `jvms.json` 自定义：`init` 交互式询问二者，
+//! 并把结果写进配置。`link` 被烤进系统环境，故更换 `link` 必须重跑 `init`。
+
+use std::io::Write;
+use std::path::Path;
 
 use crate::backup;
+use crate::config;
 use crate::console::{self, BOLD, CYAN, DIM, RESET};
+use crate::elevate;
+use crate::env::{self, Scope};
 use crate::junction::{self, LinkKind};
 use crate::paths;
 use crate::say;
 use crate::store;
 
-pub fn run() -> i32 {
+/// `store_in` / `link_in` 为内部隐藏参数：仅在提权子进程中使用，避免隐藏控制台无
+/// 法读取 stdin 时还要交互。普通用户直接 `jvms init` 即可，会先在原进程里交互询问。
+pub fn run(store_in: Option<String>, link_in: Option<String>) -> i32 {
     console::emit(&format!("{BOLD}接管环境{RESET}"));
     console::emit("");
 
@@ -26,11 +34,55 @@ pub fn run() -> i32 {
         return 1;
     }
 
+    // 1. 决定 store / link：优先用内部 flag（提权子进程），否则交互式询问
+    let store = match store_in {
+        Some(s) => s,
+        None => prompt("仓库目录", &paths::default_store().to_string_lossy()),
+    };
+    let link = match link_in {
+        Some(l) => l,
+        None => prompt("当前链接/JAVA_HOME", paths::CURRENT_LINK),
+    };
+
+    // 2. 校验（不合法就完全不碰环境）
+    if let Err(e) = config::validate_store(&store, &link) {
+        console::fail(&format!("store 不合法：{e}"));
+        return 1;
+    }
+    if let Err(e) = config::validate_link(&link, &store) {
+        console::fail(&format!("link 不合法：{e}"));
+        return 1;
+    }
+
+    // 3. 未提权则把选择交给提权子进程——隐藏控制台没有 stdin，必须在父进程问完
+    if !elevate::is_elevated() {
+        let args = [
+            "init".to_string(),
+            "--__store".to_string(),
+            store.clone(),
+            "--__link".to_string(),
+            link.clone(),
+        ];
+        if let Some(code) = elevate::ensure(&args) {
+            return code;
+        }
+        return 0;
+    }
+
+    // 4. 提权后：写入配置
+    if let Err(e) = config::apply_init(&store, &link) {
+        console::fail(&e);
+        return 1;
+    }
+
     if let Err(e) = std::fs::create_dir_all(paths::store()) {
         console::fail(&format!("无法创建 {}：{e}", paths::store_str()));
         return 1;
     }
     console::ok(&format!("仓库目录就绪：{}", paths::store_str()));
+
+    // 换 link：清理旧 link 处可能遗留的 Junction（新 link 留到首次 use 建立）
+    cleanup_old_link();
 
     // 快照必须在任何改动之前，否则备份下来的就不是原始值了
     let snapshot = backup::capture();
@@ -65,13 +117,13 @@ pub fn run() -> i32 {
     for r in &changes.sys_removed {
         console::hint(&format!("移除 {r}"));
     }
-    console::hint(&format!("置顶 {}", paths::CURRENT_BIN));
+    console::hint(&format!("置顶 {}", paths::current_bin()));
     console::hint(&format!("置顶 {home}"));
 
     let old = changes.old_java_home.as_deref().unwrap_or("(未设置)");
     console::ok(&format!(
         "系统 JAVA_HOME：{DIM}{old}{RESET} → {CYAN}{}{RESET}",
-        paths::CURRENT_LINK
+        paths::current_link_str()
     ));
 
     if changes.cleared_user_java_home {
@@ -95,7 +147,7 @@ pub fn run() -> i32 {
         LinkKind::RealDir | LinkKind::Other => {
             console::warn(&format!(
                 "{} 已存在且不是 Junction，切换前需要你手动确认并移走它。",
-                paths::CURRENT_LINK
+                paths::current_link_str()
             ));
         }
         LinkKind::Missing => {
@@ -117,10 +169,48 @@ pub fn run() -> i32 {
     0
 }
 
+/// 若系统 `JAVA_HOME` 当前指向一个与配置 link 不同的旧链接，且那里是 Junction，
+/// 则移除它——避免更换 link 后旧 junction 与旧 PATH 条目残留。
+fn cleanup_old_link() {
+    let new_link = paths::current_link();
+    let Some(prev) = env::get_value(Scope::System, "JAVA_HOME") else {
+        return;
+    };
+    if env::normalize(&prev) == env::normalize(&new_link.to_string_lossy()) {
+        return;
+    }
+    let prev_path = Path::new(&prev);
+    if let LinkKind::Junction(_) = junction::inspect(prev_path) {
+        if junction::remove(prev_path).is_ok() {
+            console::info(&format!("已清理旧链接 {}", prev));
+        }
+    }
+}
+
+/// 交互式询问；用户直接回车则用默认。
+fn prompt(label: &str, default: &str) -> String {
+    print!("{label} [默认: {default}]: ");
+    let _ = std::io::stdout().flush();
+    let mut buf = String::new();
+    match std::io::stdin().read_line(&mut buf) {
+        Ok(_) => {
+            let t = buf.trim();
+            if t.is_empty() {
+                default.to_string()
+            } else {
+                t.to_string()
+            }
+        }
+        Err(_) => default.to_string(),
+    }
+}
+
 /// 拦住那些注册进 PATH 会出事的位置。
 ///
-/// 安装目录会被写死进系统 PATH 并承载整个 store，选错了代价很高：
-/// 构建产物目录会被清理工具抹掉，只读目录会让后续新增 JDK 又要提权。
+/// 只挡「会被清理工具抹掉」的位置（构建产物目录、临时目录）——这些位置无论
+/// store 配在哪都会丢。安装根目录本身是否可写不再硬性拦截：store 现在可配到
+/// 任意可写磁盘，真正的「新增 JDK 需管理员」风险由 `validate_store` 按 store
+/// 实际位置判定（见 ADR-0001）。
 fn unsuitable_location(home: &str) -> Option<String> {
     let n = crate::env::normalize(home);
     let segments: Vec<&str> = n.split('\\').collect();
@@ -134,10 +224,6 @@ fn unsuitable_location(home: &str) -> Option<String> {
     }
     if segments.iter().any(|s| *s == "temp" || *s == "tmp") {
         return Some("这是临时目录，内容可能被系统清理".into());
-    }
-    if !paths::home_is_writable() {
-        // 见 ADR-0001：目录不可写会导致新增 JDK 时又需要管理员
-        return Some("目录不可写，后续新增 JDK 时会需要管理员权限".into());
     }
     None
 }

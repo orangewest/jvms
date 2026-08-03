@@ -1,4 +1,5 @@
 pub mod add;
+pub mod config;
 pub mod doctor;
 pub mod init;
 pub mod list;
@@ -30,10 +31,10 @@ pub fn rebuild_path(raw: &str, prepend: &[&str]) -> (String, Vec<String>) {
     (out.join(";"), removed)
 }
 
-/// 本工具在系统 PATH 中占据的两条：java 的 bin 目录，以及 jvms 自身所在目录。
-/// 后者随 exe 实际位置而定——工具是绿色便携的。
+/// 本工具在系统 PATH 中占据的两条：link 的 bin 目录，以及 jvms 自身所在目录。
+/// 前者由配置决定（默认 C:\jdk\bin），后者随 exe 实际位置而定——工具是绿色便携的。
 pub fn prepend() -> [String; 2] {
-    [paths::CURRENT_BIN.to_string(), paths::home_str()]
+    [paths::current_bin(), paths::home_str()]
 }
 
 #[derive(Default)]
@@ -63,11 +64,11 @@ pub fn apply_env_layout() -> Result<EnvChanges, String> {
     }
 
     changes.old_java_home = env::get_value(Scope::System, "JAVA_HOME");
-    if changes.old_java_home.as_deref() != Some(paths::CURRENT_LINK) {
+    if changes.old_java_home.as_deref() != Some(paths::current_link_str().as_str()) {
         env::set(
             Scope::System,
             "JAVA_HOME",
-            paths::CURRENT_LINK,
+            &paths::current_link_str(),
             backup::reg_type(false),
         )
         .map_err(|e| format!("写入系统 JAVA_HOME 失败：{e}"))?;
