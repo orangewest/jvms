@@ -178,7 +178,9 @@ pub fn run(fix: bool, raw_args: &[String]) -> i32 {
     }
 
     // ---- 7：终极验证。绕过前面所有推理，直接问操作系统会执行哪个 java。----
-    match env::resolve_java_exe() {
+    // 这里用注册表里配置好的 PATH（系统+用户）推断，而不是当前进程继承到的旧 PATH——
+    // 否则 --fix 刚写回注册表、当前终端还是旧环境时，会和第 3/4 项自相矛盾地报 "✗"。
+    match env::resolve_java_exe_from(&env::registry_path()) {
         Some(p) if env::normalize(&p.to_string_lossy()) == env::normalize(&format!("{}\\java.exe", paths::current_bin())) => {
             console::ok(&format!("java 实际解析到 {}", p.display()));
         }

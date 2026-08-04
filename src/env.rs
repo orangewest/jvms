@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use winreg::enums::{RegType, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE};
 use winreg::{RegKey, RegValue};
@@ -158,11 +158,31 @@ pub fn broadcast_change() {
     }
 }
 
-/// 定位 `java.exe` 实际会从哪里被执行——等价于 `where java` 的第一条结果。
-/// 这是体检的终极验证项：绕过一切推理，直接问操作系统。
-pub fn resolve_java_exe() -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
+/// 在指定的 PATH 字符串里定位第一个可执行的 `java.exe`，
+/// 等价于 `where java` 的第一条结果。供「当前进程 PATH」与「注册表 PATH」复用。
+pub fn resolve_java_exe_from(raw_path: &str) -> Option<PathBuf> {
+    split_path(raw_path)
+        .into_iter()
+        .map(PathBuf::from)
         .map(|d| d.join("java.exe"))
         .find(|p| p.is_file())
+}
+
+/// 定位 `java.exe` 实际会从哪里被执行——等价于 `where java` 的第一条结果。
+/// 这是体检的终极验证项：绕过一切推理，直接问操作系统。
+/// 读的是**当前进程继承到的** PATH，反映你正处其中的这个终端的真实情况。
+pub fn resolve_java_exe() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    resolve_java_exe_from(&path.to_string_lossy())
+}
+
+/// 注册表中配置生效后的 PATH（系统 + 用户），用于推断「新开终端」会如何解析命令。
+///
+/// 与 `std::env::var("PATH")`（当前进程继承到的旧值）不同，它反映的是
+/// `init` / `doctor --fix` 写回后的目标环境。体检与切换判定据此区分
+/// 「真遮蔽」与「当前终端只是环境过期」两种情形。
+pub fn registry_path() -> String {
+    let sys = get_value(Scope::System, "Path").unwrap_or_default();
+    let usr = get_value(Scope::User, "Path").unwrap_or_default();
+    format!("{sys};{usr}")
 }
